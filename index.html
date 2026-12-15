@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô phỏng Đồ thị Hàm số y = cot(x)</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #f8f9fa;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            background-color: #ffffff;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.1);
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        .controls {
+            display: flex;
+            gap: 15px;
+        }
+        .controls button {
+            padding: 10px 24px;
+            font-size: 16px;
+            font-weight: bold;
+            color: white;
+            background-color: #007bff;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            width: 190px;
+        }
+        .controls button:hover {
+            background-color: #0056b3;
+        }
+        .controls button.pause-btn { background-color: #dc3545; }
+        .controls button.pause-btn:hover { background-color: #c82333; }
+        .controls button.resume-btn { background-color: #28a745; }
+        .controls button.resume-btn:hover { background-color: #218838; }
+    </style>
+</head>
+<body>
+
+    <canvas id="mathCanvas" width="1200" height="600"></canvas>
+    
+    <div class="controls">
+        <button id="toggleBtn" onclick="toggleAnimation()" class="resume-btn">Bắt đầu (Start)</button>
+        <button onclick="resetAnimation()" style="width: 160px;">Chạy lại từ đầu</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('mathCanvas');
+        const ctx = canvas.getContext('2d');
+        const toggleBtn = document.getElementById('toggleBtn');
+
+        // Các thông số thiết lập đồ họa
+        const CIRCLE_CENTER_X = 200;
+        const CENTER_Y = 300;
+        const RADIUS = 100; 
+        const GRAPH_START_X = 450;
+        
+        let theta = 0; 
+        const dTheta = 0.01; // Tốc độ quét
+        
+        // SỬA ĐỔI: Đặt mốc dừng đầu tiên là nửa vòng tròn (Pi)
+        let targetTheta = Math.PI; 
+        const MAX_THETA = 2 * Math.PI; // Mốc kết thúc (1 vòng)
+        
+        let isRunning = false; 
+        let animationId;
+
+        function drawAxes() {
+            ctx.beginPath();
+            ctx.strokeStyle = '#aaaaaa';
+            ctx.lineWidth = 1;
+
+            // --- Trục bên trái (Đường tròn lượng giác) ---
+            ctx.moveTo(CIRCLE_CENTER_X - RADIUS - 60, CENTER_Y);
+            ctx.lineTo(CIRCLE_CENTER_X + RADIUS + 80, CENTER_Y); 
+            ctx.moveTo(CIRCLE_CENTER_X, 20);
+            ctx.lineTo(CIRCLE_CENTER_X, canvas.height - 20); 
+
+            // --- Trục bên phải (Đồ thị Descartes tới 2pi) ---
+            ctx.moveTo(GRAPH_START_X - 20, CENTER_Y);
+            ctx.lineTo(GRAPH_START_X + MAX_THETA * RADIUS + 60, CENTER_Y); 
+            ctx.moveTo(GRAPH_START_X, 20);
+            ctx.lineTo(GRAPH_START_X, canvas.height - 20); 
+            ctx.stroke();
+
+            // Nhãn hiển thị trục X bên phải
+            ctx.fillStyle = '#333333';
+            ctx.font = 'italic 16px Arial';
+            ctx.textAlign = 'center';
+            
+            const labels = [
+                { text: '0', val: 0 },
+                { text: 'π/2', val: Math.PI / 2 },
+                { text: 'π', val: Math.PI },
+                { text: '3π/2', val: 3 * Math.PI / 2 },
+                { text: '2π', val: 2 * Math.PI }
+            ];
+
+            labels.forEach(label => {
+                const xPos = GRAPH_START_X + label.val * RADIUS;
+                ctx.fillText(label.text, xPos, CENTER_Y + 25);
+                ctx.beginPath();
+                ctx.moveTo(xPos, CENTER_Y - 5);
+                ctx.lineTo(xPos, CENTER_Y + 5);
+                ctx.stroke();
+            });
+
+            // Vẽ các đường tiệm cận đứng tại 0, pi, 2pi cho hàm cotang
+            ctx.beginPath();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = '#cccccc';
+            [0, Math.PI, 2 * Math.PI].forEach(val => {
+                const xPos = GRAPH_START_X + val * RADIUS;
+                ctx.moveTo(xPos, 20);
+                ctx.lineTo(xPos, canvas.height - 20);
+            });
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // TRỤC COTANG (Trục tiếp tuyến nằm ngang tại đỉnh)
+            const cotAxisY = CENTER_Y - RADIUS;
+            ctx.beginPath();
+            ctx.strokeStyle = '#17a2b8'; 
+            ctx.lineWidth = 1.5;
+            ctx.moveTo(20, cotAxisY);
+            ctx.lineTo(CIRCLE_CENTER_X + RADIUS + 80, cotAxisY);
+            ctx.stroke();
+            
+            // Chú thích "Trục cot"
+            ctx.fillStyle = '#17a2b8';
+            ctx.font = '14px Arial';
+            ctx.textAlign = 'left';
+            ctx.fillText('Trục cot', 20, cotAxisY - 10);
+        }
+
+        function drawScene() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawAxes();
+
+            // 1. Vẽ đường tròn lượng giác tĩnh
+            ctx.beginPath();
+            ctx.strokeStyle = '#333333';
+            ctx.lineWidth = 2;
+            ctx.arc(CIRCLE_CENTER_X, CENTER_Y, RADIUS, 0, 2 * Math.PI);
+            ctx.stroke();
+
+            // Tính toán giá trị lượng giác, bẫy lỗi chia cho 0
+            let cotVal;
+            if (Math.abs(Math.sin(theta)) < 0.0001) {
+                cotVal = (Math.cos(theta) > 0) ? 5000 : -5000; // Vô cực
+            } else {
+                cotVal = Math.cos(theta) / Math.sin(theta);
+            }
+            
+            // Tọa độ P trên đường tròn
+            const pX = CIRCLE_CENTER_X + RADIUS * Math.cos(theta);
+            const pY = CENTER_Y - RADIUS * Math.sin(theta); 
+
+            // Điểm B gốc của trục cotang (0, 1)
+            const bX = CIRCLE_CENTER_X;
+            const bY = CENTER_Y - RADIUS;
+            
+            // Tọa độ C trên trục cotang.
+            const unboundedCX = CIRCLE_CENTER_X + RADIUS * cotVal;
+            const cX = Math.max(-5000, Math.min(5000, unboundedCX)); 
+            const cY = bY;
+
+            // Tọa độ Q trên đồ thị hàm cot
+            const qX = GRAPH_START_X + theta * RADIUS;
+            const unboundedQY = CENTER_Y - RADIUS * cotVal;
+            const qY = Math.max(-5000, Math.min(5000, unboundedQY)); 
+
+            // 2. VẼ ĐƯỜNG THẲNG ĐI QUA O, P VÀ C
+            ctx.beginPath();
+            ctx.strokeStyle = '#555555'; 
+            ctx.lineWidth = 1.5;
+            ctx.moveTo(CIRCLE_CENTER_X, CENTER_Y); 
+            ctx.lineTo(cX, cY); 
+            ctx.stroke();
+
+            // Bán kính OP
+            ctx.beginPath();
+            ctx.strokeStyle = '#ff3366';
+            ctx.lineWidth = 2;
+            ctx.moveTo(CIRCLE_CENTER_X, CENTER_Y);
+            ctx.lineTo(pX, pY);
+            ctx.stroke();
+
+            // 3. TÔ ĐẬM ĐOẠN BC (Thể hiện giá trị của Cotang)
+            ctx.beginPath();
+            ctx.strokeStyle = '#8e44ad'; // Tím
+            ctx.lineWidth = 4;
+            ctx.moveTo(bX, bY);
+            ctx.lineTo(cX, cY);
+            ctx.stroke();
+
+            // 4. ĐƯỜNG NÉT ĐỨT MÀU TÍM THỂ HIỆN SỰ ĐỒNG BỘ
+            ctx.beginPath();
+            ctx.setLineDash([8, 6]);
+            ctx.strokeStyle = '#8e44ad'; 
+            ctx.lineWidth = 2;
+            ctx.moveTo(qX, CENTER_Y);
+            ctx.lineTo(qX, qY);
+            ctx.stroke();
+            ctx.setLineDash([]); 
+
+            // 5. VẼ ĐỒ THỊ Y = COT(X)
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(GRAPH_START_X, 0, canvas.width - GRAPH_START_X, canvas.height);
+            ctx.clip();
+
+            ctx.beginPath();
+            ctx.strokeStyle = '#007bff';
+            ctx.lineWidth = 3;
+            let lastY = null;
+            
+            for (let t = 0.01; t <= theta; t += 0.01) {
+                let yVal = Math.cos(t) / Math.sin(t);
+                let y = CENTER_Y - RADIUS * yVal;
+                let x = GRAPH_START_X + t * RADIUS;
+                
+                // Ngắt nét vẽ khi đồ thị nhảy qua tiệm cận đứng
+                if (lastY !== null && Math.abs(yVal - lastY) > 5) {
+                    ctx.moveTo(x, y); 
+                } else if (t === 0.01) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+                lastY = yVal;
+            }
+            ctx.stroke();
+            ctx.restore(); 
+
+            // 6. VẼ CÁC ĐIỂM
+            ctx.fillStyle = '#000'; 
+            ctx.font = 'bold 16px Arial';
+            ctx.fillText('O', CIRCLE_CENTER_X - 15, CENTER_Y + 20);
+
+            // Điểm B
+            ctx.fillStyle = '#000';
+            ctx.beginPath(); ctx.arc(bX, bY, 4, 0, 2 * Math.PI); ctx.fill();
+            ctx.fillText('B', bX - 20, bY - 10);
+
+            // Điểm P
+            ctx.fillStyle = '#ff0000'; 
+            ctx.beginPath(); ctx.arc(pX, pY, 5, 0, 2 * Math.PI); ctx.fill();
+            ctx.fillStyle = '#000';
+            let pLabelX = (Math.cos(theta) >= 0) ? pX + 10 : pX - 20;
+            let pLabelY = (Math.sin(theta) >= 0) ? pY - 10 : pY + 20;
+            ctx.fillText('P', pLabelX, pLabelY);
+
+            // Điểm C
+            ctx.fillStyle = '#8e44ad'; 
+            ctx.beginPath(); ctx.arc(cX, cY, 5, 0, 2 * Math.PI); ctx.fill();
+            ctx.fillStyle = '#000'; 
+            ctx.fillText('C', cX, cY - 10); 
+
+            // Điểm Q
+            ctx.fillStyle = '#007bff'; 
+            ctx.beginPath(); ctx.arc(qX, qY, 5, 0, 2 * Math.PI); ctx.fill();
+            ctx.fillStyle = '#000';
+            ctx.fillText('Q', qX + 8, qY - 10);
+
+            // Vòng lặp animation
+            if (isRunning && theta < targetTheta) {
+                theta += dTheta;
+                if (theta > targetTheta) theta = targetTheta;
+                animationId = requestAnimationFrame(drawScene);
+            } else if (theta >= targetTheta && isRunning) {
+                isRunning = false;
+                updateButtonState();
+            }
+        }
+
+        // --- Các hàm điều khiển ---
+        function toggleAnimation() {
+            if (!isRunning && theta >= MAX_THETA) {
+                resetAnimation();
+                return;
+            }
+
+            // SỬA ĐỔI: Khi đang dừng ở mốc Pi (nửa vòng), nâng đích đến lên 2Pi (1 vòng)
+            if (!isRunning && Math.abs(theta - Math.PI) < 0.05 && theta < MAX_THETA) {
+                targetTheta = MAX_THETA;
+            }
+
+            isRunning = !isRunning;
+            updateButtonState();
+            if (isRunning) {
+                drawScene(); 
+            } else {
+                cancelAnimationFrame(animationId);
+            }
+        }
+
+        function updateButtonState() {
+            if (isRunning) {
+                toggleBtn.textContent = "Dừng (Pause)";
+                toggleBtn.className = "pause-btn";
+            } else {
+                if (theta === 0) {
+                    toggleBtn.textContent = "Bắt đầu (Start)";
+                    toggleBtn.className = "resume-btn";
+                } else if (Math.abs(theta - Math.PI) < 0.05) { // Bắt chính xác mốc dừng nửa vòng
+                    toggleBtn.textContent = "Chạy tiếp nửa vòng";
+                    toggleBtn.className = "resume-btn";
+                } else if (theta >= MAX_THETA) {
+                    toggleBtn.textContent = "Chạy lại từ đầu";
+                    toggleBtn.className = "resume-btn";
+                } else {
+                    toggleBtn.textContent = "Tiếp tục (Resume)";
+                    toggleBtn.className = "resume-btn";
+                }
+            }
+        }
+
+        function resetAnimation() {
+            cancelAnimationFrame(animationId);
+            theta = 0;
+            targetTheta = Math.PI; // Trả mốc đích về lại nửa vòng tròn
+            isRunning = false; 
+            updateButtonState();
+            drawScene();
+        }
+
+        // Khởi tạo trạng thái ban đầu
+        updateButtonState();
+        drawScene();
+    </script>
+</body>
+</html>
